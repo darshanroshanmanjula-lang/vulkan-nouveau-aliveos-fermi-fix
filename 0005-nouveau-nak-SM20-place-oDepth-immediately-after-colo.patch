@@ -1,0 +1,20 @@
+diff --git a/src/nouveau/compiler/nak/from_nir.rs b/src/nouveau/compiler/nak/from_nir.rs
+index 44ce312..8b8ce0b 100644
+--- a/src/nouveau/compiler/nak/from_nir.rs
++++ b/src/nouveau/compiler/nak/from_nir.rs
+@@ -3092,11 +3092,13 @@ impl<'a> ShaderFromNir<'a> {
+                     }
+                 }
+ 
+-                // These always come together for some reason
++                // On Kepler+ (SM30+), depth is always after sample_mask even
++                // when sample_mask is not written; on Fermi (SM20), depth
++                // immediately follows the last color output if sample_mask is absent.
+                 if info.writes_sample_mask || info.writes_depth {
+                     if info.writes_sample_mask {
+                         srcs.push(self.fs_out_regs[mask_idx].unwrap().into());
+-                    } else {
++                    } else if b.sm() >= 30 {
+                         srcs.push(b.undef().into());
+                     }
+                     if info.writes_depth {

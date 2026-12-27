@@ -1,0 +1,44 @@
+--- a/src/nouveau/vulkan/nvk_cmd_buffer.c
++++ b/src/nouveau/vulkan/nvk_cmd_buffer.c
+@@ -1545,7 +1545,14 @@
+ nvk_cmd_buffer_read_fermi_su_desc(const struct nvk_descriptor_state *desc,
+                                   uint8_t set_idx, uint32_t offset)
+{
+-   struct nvk_fermi_su_descriptor su_desc = { .format = 0x14000 };
+++   /* Default to a safe null surface (zero page) so missing/null storage
+++    * descriptors do not target VA 0 on Fermi.
+++    */
+++   struct nvk_fermi_su_descriptor su_desc = {
+++      .width = 1,
+++      .height = 1 | (1u << 20), /* PITCH */
+++      .format = 0x14000,
+++   };
+ 
+    if (set_idx >= NVK_MAX_SETS)
+       return su_desc;
+@@ -1579,12 +1586,25 @@
+    if (map->su_count == 0)
+       return;
+ 
++   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
++   const uint64_t zero_va = dev->zero_page->va->addr;
++
+    struct nv_push *p = nvk_cmd_buffer_push(cmd, 7 * map->su_count);
+    for (uint32_t slot = 0; slot < map->su_count; slot++) {
+       const struct nvk_bound_su *bs = &map->sus[slot];
+       struct nvk_fermi_su_descriptor su =
+          nvk_cmd_buffer_read_fermi_su_desc(desc, bs->set, bs->desc_offset);
+ 
++      /* Null/unwritten descriptor: point at zero page, keep size/format sane. */
++      if (su.addr_hi == 0 && su.addr_lo == 0) {
++         su.addr_hi = (uint32_t)(zero_va >> 32);
++         su.addr_lo = (uint32_t)zero_va;
++         if (su.width == 0)
++            su.width = 1;
++         if (su.height == 0)
++            su.height = 1 | (1u << 20);
++      }
+++
++      __push_mthd(p, subc, 0x2700 + 0x20 * slot);
++      P_INLINE_DATA(p, su.addr_hi);
++      P_INLINE_DATA(p, su.addr_lo);
